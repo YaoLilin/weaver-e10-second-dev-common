@@ -8,6 +8,7 @@ import com.weaver.seconddev.hnweaver.common.bean.SqlExecuteResult;
 import com.weaver.seconddev.hnweaver.common.constants.DatasourceGroupType;
 import com.weaver.seconddev.hnweaver.common.domain.entity.FormEntity;
 import com.weaver.seconddev.hnweaver.common.service.FormInfoService;
+import com.weaver.seconddev.hnweaver.common.exception.SqlExecuteException;
 import com.weaver.seconddev.hnweaver.common.util.SqlUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -129,7 +130,7 @@ public class FormInfoServiceImpl implements FormInfoService {
     private boolean isEmptyRecord(SqlExecuteResult result, String sql) {
         if (!result.isSuccess()) {
             log.error("查询表单信息失败，sql执行异常，sql:{}，信息：{}", sql, result.getMessage());
-            return true;
+            throw new SqlExecuteException("查询表单信息失败：" + result.getMessage());
         }
         log.debug("查询结果：{}", JSON.toJSONString(result.getRecords()));
         if (result.getRecords().isEmpty()) {
