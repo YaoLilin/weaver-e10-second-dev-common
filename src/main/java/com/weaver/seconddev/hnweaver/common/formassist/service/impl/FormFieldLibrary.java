@@ -17,7 +17,7 @@ import java.util.Map;
  * <p>每次查询单独创建，不在请求之间共享字段值。
  */
 @Slf4j
-class FormFieldLibrary {
+public class FormFieldLibrary {
 
     final List<FormFieldDTO> mainFields = new ArrayList<>();
 
@@ -28,7 +28,7 @@ class FormFieldLibrary {
     final Map<String, FormDetailTableModel> tables = new LinkedHashMap<>(16);
 
     /** 将有效主表字段加入清单及字段索引。 */
-    void addMainField(SimpleFormFieldDto field) {
+    public void addMainField(SimpleFormFieldDto field) {
         if (field.getId() == null) {
             log.warn("字段库中存在无字段 ID 的主表条目，已忽略，dataKey={}", field.getDataKey());
             return;
@@ -39,7 +39,7 @@ class FormFieldLibrary {
     }
 
     /** 将有效明细列加入所属明细表及字段索引。 */
-    void addColumn(Long subFormId, String title, SimpleFormFieldDto field) {
+    public void addColumn(Long subFormId, String title, SimpleFormFieldDto field) {
         if (subFormId == null) {
             log.warn("字段库中的明细列缺少明细表 ID，已忽略，dataKey={}", field.getDataKey());
             return;
@@ -61,7 +61,7 @@ class FormFieldLibrary {
     }
 
     /** 把明细字段值交由所属明细表按行聚合。 */
-    void putRowValue(String subFormId, FormDataDetail dataDetail, String fieldId, FormFieldValueDTO value) {
+    public void putRowValue(String subFormId, FormDataDetail dataDetail, String fieldId, FormFieldValueDTO value) {
         FormDetailTableModel table = tables.get(subFormId);
         if (table == null) {
             log.warn("字段值所属明细表不在字段库中，已忽略，subFormId={}，fieldId={}", subFormId, fieldId);
@@ -71,7 +71,7 @@ class FormFieldLibrary {
     }
 
     /** 生成各明细表的列定义、行值和截断信息。 */
-    List<FormDetailTableDTO> toDetailTables() {
+    public List<FormDetailTableDTO> toDetailTables() {
         List<FormDetailTableDTO> detailTables = new ArrayList<>(tables.size());
         for (FormDetailTableModel table : tables.values()) {
             FormDetailTableDTO detailTable = new FormDetailTableDTO();

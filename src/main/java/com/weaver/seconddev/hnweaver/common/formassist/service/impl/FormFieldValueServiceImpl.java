@@ -1,6 +1,8 @@
 package com.weaver.seconddev.hnweaver.common.formassist.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
+import com.weaver.common.form.api.rest.FormRestFactory;
+import com.weaver.common.form.api.rest.data.FormDataRest;
 import com.weaver.common.form.data.FormData;
 import com.weaver.common.form.data.detail.FormDataDetail;
 import com.weaver.common.form.dto.field.simple.SimpleFormFieldDto;
@@ -8,6 +10,7 @@ import com.weaver.common.form.metadata.field.FormField;
 import com.weaver.framework.rpc.annotation.RpcReference;
 import com.weaver.seconddev.hnweaver.common.constants.RpcGroup;
 import com.weaver.seconddev.hnweaver.common.exception.FormAssistException;
+import com.weaver.seconddev.hnweaver.common.formassist.domain.FormAssistModule;
 import com.weaver.seconddev.hnweaver.common.formassist.domain.dto.FormFieldDTO;
 import com.weaver.seconddev.hnweaver.common.formassist.domain.dto.FormFieldDataDTO;
 import com.weaver.seconddev.hnweaver.common.formassist.domain.dto.FormFieldValueDTO;
@@ -29,7 +32,7 @@ import java.util.Optional;
  * @desc 表单全部字段值查询服务实现。
  *
  * <p>字段清单来自平台字段库 {@code FormFieldRest#listAllFormFieldByFormId}，字段值来自
- * {@code WfcFormDataRest#getFullFormData}，两者入参都不含布局标识，因此未铺入表单布局的字段也能返回。
+ * 工作流或 EB 的 {@code getFullFormData}，查询不依赖布局标识，因此布局外字段也能返回。
  * 平台对象不能直接序列化（{@code FormDataDetail#getFormData()} 与 {@code FormData#getDataDetails()}
  * 互相引用），因此统一投影为本包 DTO。
  *
@@ -46,6 +49,8 @@ public class FormFieldValueServiceImpl implements FormFieldValueService {
 
     private final FormFieldValueMapper fieldValueMapper;
 
+    private final FormRestFactory formRestFactory;
+
     @RpcReference
     private WfcFormDataRest wfcFormDataRest;
 
@@ -58,34 +63,77 @@ public class FormFieldValueServiceImpl implements FormFieldValueService {
      */
     @Override
     public FormFieldDataDTO getFormFieldData(long formId, long dataId) {
-        SimpleEmployee operator = requireSysadminOperator();
-        log.info("查询表单全部字段值，formId={}，dataId={}，operatorId={}", formId, dataId, operator.getId());
+        return getFormFieldData(formId, dataId, "workflow");
+    }
 
-        List<SimpleFormFieldDto> fieldLibrary = fieldRpcUtil.listFieldLibrary(RpcGroup.WORKFLOW, formId, operator);
+    /**
+     * 查询工作流或 EB 表单的完整字段库和已保存字段值。
+     * @param formId 表单 ID
+     * @param dataId 数据 ID
+     * @param module 表单类型
+     * @return 主表及明细数据
+     */
+    @Override
+    public FormFieldDataDTO getFormFieldData(long formId, long dataId, String module) {
+        SimpleEmployee operator = requireSysadminOperator();
+        FormAssistModule formModule = FormAssistModule.fromValue(module);
+        RpcGroup rpcGroup = formModule.getRpcGroup();
+        log.info("查询表单全部字段值，module={}，formId={}，dataId={}，operatorId={}",
+                module, formId, dataId, operator.getId());
+
+        List<SimpleFormFieldDto> fieldLibrary = fieldRpcUtil.listFieldLibrary(rpcGroup, formId, operator);
         if (CollUtil.isEmpty(fieldLibrary)) {
             throw new FormAssistException("未查询到表单字段，formId=" + formId);
         }
 
-        FormData formData = wfcFormDataRest.getFullFormData(dataId, operator);
-        if (formData == null) {
-            throw new FormAssistException("未查询到表单数据，dataId=" + dataId);
-        }
+        FormData formData = loadFormData(formModule, dataId, operator)
+                .orElseThrow(() -> new FormAssistException("未查询到表单数据，dataId=" + dataId));
 
         FormFieldLibrary library = buildFormFieldLibrary(fieldLibrary);
         log.debug("查询表单字段组件元数据，formId={}，operatorId={}", formId, operator.getId());
         // key 为字段 ID，value 为平台字段元数据。
-        Map<Long, FormField> fieldMetadata = fieldRpcUtil.getFieldMapByForm(RpcGroup.WORKFLOW, formId, operator);
+        Map<Long, FormField> fieldMetadata = fieldRpcUtil.getFieldMapByForm(rpcGroup, formId, operator);
         fillFieldMetadata(library, fieldMetadata);
         fillFieldValues(library, formData.getDataDetails());
 
-        FormFieldDataDTO formFieldData = new FormFieldDataDTO();
-        formFieldData.setFormId(formId);
-        formFieldData.setDataId(dataId);
-        formFieldData.setMainFields(library.mainFields);
-        formFieldData.setDetailTables(library.toDetailTables());
+        FormFieldDataDTO formFieldData = buildFieldData(formId, dataId, library);
         log.info("查询表单全部字段值完成，formId={}，dataId={}，主表字段数={}，明细表数={}",
                 formId, dataId, library.mainFields.size(), library.tables.size());
         return formFieldData;
+    }
+
+    /**
+     * 组装主表与明细表的字段查询结果。
+     * @param formId 表单 ID
+     * @param dataId 数据 ID
+     * @param library 字段库与已填充值
+     * @return 助手字段数据
+     */
+    private FormFieldDataDTO buildFieldData(long formId, long dataId, FormFieldLibrary library) {
+        FormFieldDataDTO result = new FormFieldDataDTO();
+        result.setFormId(formId);
+        result.setDataId(dataId);
+        result.setMainFields(library.mainFields);
+        result.setDetailTables(library.toDetailTables());
+        return result;
+    }
+
+    /**
+     * 按表单类型读取完整数据，不使用布局过滤接口。
+     * @param module 表单类型
+     * @param dataId 数据 ID
+     * @param operator 当前登录用户
+     * @return 平台完整表单数据，查不到时为空
+     */
+    private Optional<FormData> loadFormData(FormAssistModule module, long dataId, SimpleEmployee operator) {
+        if (module == FormAssistModule.WORKFLOW) {
+            return Optional.ofNullable(wfcFormDataRest.getFullFormData(dataId, operator));
+        }
+        FormDataRest formDataRest = formRestFactory.getFormDataRest(module.getRpcGroup().getValue());
+        if (formDataRest == null) {
+            throw new FormAssistException("未找到 EB 表单数据服务");
+        }
+        return Optional.ofNullable(formDataRest.getFullFormData(dataId, operator));
     }
 
     /**

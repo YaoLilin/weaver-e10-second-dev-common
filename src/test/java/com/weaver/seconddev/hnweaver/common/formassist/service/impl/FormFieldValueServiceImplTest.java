@@ -2,6 +2,8 @@ package com.weaver.seconddev.hnweaver.common.formassist.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weaver.common.form.data.FormData;
+import com.weaver.common.form.api.rest.FormRestFactory;
+import com.weaver.common.form.api.rest.data.FormDataRest;
 import com.weaver.common.form.data.detail.FileDetail;
 import com.weaver.common.form.data.detail.FormDataDetail;
 import com.weaver.common.form.data.option.FormDataOption;
@@ -76,6 +78,12 @@ class FormFieldValueServiceImplTest {
     @Mock
     private WfcFormDataRest wfcFormDataRest;
 
+    @Mock
+    private FormRestFactory formRestFactory;
+
+    @Mock
+    private FormDataRest ebFormDataRest;
+
     @Spy
     private FormFieldComponentConfigMapper componentConfigMapper = new FormFieldComponentConfigMapper(new ObjectMapper());
 
@@ -104,6 +112,59 @@ class FormFieldValueServiceImplTest {
     @AfterEach
     void tearDown() {
         userContext.close();
+    }
+
+
+    @Test
+    @DisplayName("EB 表单按建模服务读取完整字段库、布局外值及明细数据")
+    void shouldReadFullEbuilderForm() {
+        SimpleEmployee operator = sysadminUser();
+        userContext.when(UserContext::getCurrentUser).thenReturn(operator);
+        when(fieldRpcUtil.listFieldLibrary(RpcGroup.EBUILDER_FORM, FORM_ID, operator)).thenReturn(Arrays.asList(
+                mainField(TEXT_FIELD_ID, "outside_layout", "布局外字段"), detailTableEntry()));
+        when(fieldRpcUtil.getFieldMapByForm(RpcGroup.EBUILDER_FORM, FORM_ID, operator))
+                .thenReturn(Collections.emptyMap());
+        when(formRestFactory.getFormDataRest("ebuilderform")).thenReturn(ebFormDataRest);
+        when(ebFormDataRest.getFullFormData(DATA_ID, operator)).thenReturn(formData(Arrays.asList(
+                fieldValue(TEXT_FIELD_ID, "布局外值"), rowValue(COLUMN_ONE_ID, 1L, "明细值"))));
+
+        FormFieldDataDTO result = formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "ebuilderform");
+
+        assertEquals("布局外值", result.getMainFields().get(0).getValue().getContent());
+        assertEquals(1, result.getDetailTables().get(0).getRows().size());
+        verify(fieldRpcUtil).getFieldMapByForm(RpcGroup.EBUILDER_FORM, FORM_ID, operator);
+        verify(ebFormDataRest).getFullFormData(DATA_ID, operator);
+        verifyNoInteractions(wfcFormDataRest);
+    }
+
+    @Test
+    @DisplayName("拒绝未知表单类型，不访问任何平台数据服务")
+    void shouldRejectUnknownModule() {
+        userContext.when(UserContext::getCurrentUser).thenReturn(sysadminUser());
+        assertThrows(FormAssistException.class,
+                () -> formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "unknown"));
+        verifyNoInteractions(fieldRpcUtil, formRestFactory, wfcFormDataRest);
+    }
+
+    @Test
+    @DisplayName("非管理员不能读取 EB 表单数据")
+    void shouldRejectEbuilderReadWithoutAdmin() {
+        userContext.when(UserContext::getCurrentUser).thenReturn(new SimpleEmployee());
+        assertThrows(FormAssistException.class,
+                () -> formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "ebuilderform"));
+        verifyNoInteractions(fieldRpcUtil, formRestFactory, ebFormDataRest);
+    }
+
+    @Test
+    @DisplayName("EB 数据服务不可用时返回明确异常")
+    void shouldRejectMissingEbuilderService() {
+        SimpleEmployee operator = sysadminUser();
+        userContext.when(UserContext::getCurrentUser).thenReturn(operator);
+        when(fieldRpcUtil.listFieldLibrary(RpcGroup.EBUILDER_FORM, FORM_ID, operator))
+                .thenReturn(Collections.singletonList(mainField(TEXT_FIELD_ID, "text", "文本")));
+        assertThrows(FormAssistException.class,
+                () -> formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "ebuilderform"));
+        verifyNoInteractions(wfcFormDataRest);
     }
 
     @Test

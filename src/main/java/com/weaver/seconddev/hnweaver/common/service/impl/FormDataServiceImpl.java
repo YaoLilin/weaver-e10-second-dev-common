@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -24,10 +23,12 @@ import java.util.regex.Pattern;
 @Service
 @RequiredArgsConstructor
 public class FormDataServiceImpl implements FormDataService {
+    private static final Pattern SQL_IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private final SqlExecuteClient sqlExecuteClient;
 
     @Override
     public String getFieldValue(DatasourceGroupType groupType,String tableName, String fieldName, long dataId) {
+        validateIdentifiers(tableName, fieldName);
         String sql = "SELECT " + fieldName + " FROM " + tableName + " WHERE id = ?";
         SqlExecuteResult result = sqlExecuteClient.executeSql(groupType, sql, dataId);
 
@@ -48,6 +49,7 @@ public class FormDataServiceImpl implements FormDataService {
     @Override
     public boolean updateFieldValue(DatasourceGroupType groupType,String tableName, String fieldName,
                                     String fieldValue, long dataId) {
+        validateIdentifiers(tableName, fieldName);
         String sql = "UPDATE " + tableName + " SET " + fieldName + " = ? WHERE id = ?";
         SqlExecuteResult result = sqlExecuteClient.executeSql(groupType, sql, fieldValue, dataId);
 
@@ -61,6 +63,7 @@ public class FormDataServiceImpl implements FormDataService {
 
     @Override
     public boolean checkFieldValueExists(DatasourceGroupType groupType,String tableName, String fieldName, String fieldValue) {
+        validateIdentifiers(tableName, fieldName);
         String sql = "SELECT COUNT(*) as cnt FROM " + tableName
                 + " WHERE " + fieldName + " = ?";
 
@@ -89,5 +92,16 @@ public class FormDataServiceImpl implements FormDataService {
             return false;
         }
     }
+
+    /** 校验动态标识符的完整字符范围，禁止表达式、限定名、注释和多个标识符。 */
+    private void validateIdentifiers(String tableName, String fieldName) {
+        boolean validTable = tableName != null && SQL_IDENTIFIER.matcher(tableName).matches();
+        boolean validField = fieldName != null && SQL_IDENTIFIER.matcher(fieldName).matches();
+        if (!validTable || !validField) {
+            log.warn("拒绝执行表单 SQL：表名或字段名不是合法的单一标识符");
+            throw new IllegalArgumentException("表名和字段名只能包含英文字母、数字和下划线，且不能以数字开头");
+        }
+    }
+
 }
 

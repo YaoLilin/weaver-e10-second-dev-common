@@ -1,23 +1,29 @@
 package com.weaver.seconddev.hnweaver.common;
 
-import cn.hutool.core.convert.Convert;
-import cn.hutool.core.text.CharSequenceUtil;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jetbrains.annotations.NotNull;
+
 import com.alibaba.fastjson.JSONObject;
 import com.weaver.common.base.entity.result.WeaResult;
 import com.weaver.common.base.enumeration.result.WeaResultCodeEnum;
 import com.weaver.esb.api.rpc.EsbServerlessRpcRemoteInterface;
 import com.weaver.seconddev.hnweaver.common.constants.ActionParam;
 import com.weaver.seconddev.hnweaver.common.util.EsbActionGenericTypeUtil;
+
+import cn.hutool.core.convert.Convert;
+import cn.hutool.core.text.CharSequenceUtil;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.jetbrains.annotations.NotNull;
-
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Type;
-import java.util.*;
 
 /**
  * 动作流 Action 抽象类，可明确传入参数和返回参数类型，替换原来的 Map 形式，并支持校验必填参数。
@@ -94,9 +100,10 @@ public abstract class AbstractEsbAction<T, R> implements EsbServerlessRpcRemoteI
 
     @Override
     public WeaResult<Map<String, Object>> execute(Map<String, Object> params) {
-        log.debug("传入参数：{}", JSONObject.toJSONString(params));
         try {
             T paramObj = convertToParamObj(params);
+            // 记录转换后的参数对象，使字段上的序列化排除设置对密码等敏感信息生效。
+            log.debug("传入参数：{}", JSONObject.toJSONString(paramObj));
             String requiredParamError = validateRequiredParams(paramObj);
             if (requiredParamError != null) {
                 log.warn("输入参数校验失败：{}", requiredParamError);
@@ -113,7 +120,7 @@ public abstract class AbstractEsbAction<T, R> implements EsbServerlessRpcRemoteI
 
             log.info("执行成功，结果：{}", JSONObject.toJSONString(result));
             return success(result);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             log.error("执行失败", e);
             return fail("执行失败:" + e.getMessage(), null, e);
         }
@@ -146,7 +153,7 @@ public abstract class AbstractEsbAction<T, R> implements EsbServerlessRpcRemoteI
     }
 
     private static @NotNull WeaResult<Map<String, Object>> fail(String errorMsg, Map<String, Object> data,
-                                                                Exception e) {
+                                                                Throwable e) {
         Map<String, Object> dataMap = buildFailedData(errorMsg, data);
         if (e == null) {
             return WeaResult.fail(WeaResultCodeEnum.ERROR.getCode(), errorMsg, dataMap, true);

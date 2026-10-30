@@ -14,7 +14,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,27 +42,40 @@ class FormAssistControllerTest {
         FormFieldDataDTO formFieldData = new FormFieldDataDTO();
         formFieldData.setFormId(FORM_ID);
         formFieldData.setDataId(DATA_ID);
-        when(formFieldValueService.getFormFieldData(FORM_ID, DATA_ID)).thenReturn(formFieldData);
+        when(formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "workflow")).thenReturn(formFieldData);
 
-        WeaResult<FormFieldDataDTO> result = formAssistController.getFieldValue(FORM_ID, DATA_ID);
+        WeaResult<FormFieldDataDTO> result = formAssistController.getFieldValue(FORM_ID, DATA_ID, "workflow");
 
         assertTrue(result.isStatus());
         assertFalse(result.isFail());
         assertNotNull(result.getData());
         assertEquals(Long.valueOf(FORM_ID), result.getData().getFormId());
         assertEquals(Long.valueOf(DATA_ID), result.getData().getDataId());
-        verify(formFieldValueService).getFormFieldData(FORM_ID, DATA_ID);
+        verify(formFieldValueService).getFormFieldData(FORM_ID, DATA_ID, "workflow");
     }
 
     @Test
-    @DisplayName("业务异常向外抛出，交由全局异常处理器返回可读信息")
+    @DisplayName("业务异常返回失败结构和可读信息")
     void shouldPropagateBusinessException() {
-        when(formFieldValueService.getFormFieldData(FORM_ID, DATA_ID))
+        when(formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "workflow"))
                 .thenThrow(new FormAssistException("仅系统管理员可调用该接口"));
 
-        FormAssistException exception = assertThrows(FormAssistException.class,
-                () -> formAssistController.getFieldValue(FORM_ID, DATA_ID));
+        WeaResult<FormFieldDataDTO> result = formAssistController.getFieldValue(FORM_ID, DATA_ID, "workflow");
 
-        assertEquals("仅系统管理员可调用该接口", exception.getMessage());
+        assertFalse(result.isStatus());
+        assertTrue(result.isFail());
+        assertEquals("仅系统管理员可调用该接口", result.getMsg());
     }
+    @Test
+    @DisplayName("EB 表单类型传递到字段查询服务")
+    void shouldForwardEbuilderModule() {
+        when(formFieldValueService.getFormFieldData(FORM_ID, DATA_ID, "ebuilderform"))
+                .thenReturn(new FormFieldDataDTO());
+
+        WeaResult<FormFieldDataDTO> result = formAssistController.getFieldValue(FORM_ID, DATA_ID, "ebuilderform");
+
+        assertTrue(result.isStatus());
+        verify(formFieldValueService).getFormFieldData(FORM_ID, DATA_ID, "ebuilderform");
+    }
+
 }
