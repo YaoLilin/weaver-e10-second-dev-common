@@ -122,11 +122,14 @@ public class WorkflowActionParamParser {
                         dto.setRequired(false);
                     }
 
-                    // List 参数使用元素类型作为参数类型，数组属性单独标识
+                    // List 和 Java 数组均以元素类型展示，数组属性单独标识
                     Class<?> valueType = isList ? getListElementType(field) : fieldType;
+                    if (fieldType.isArray()) {
+                        valueType = fieldType.getComponentType();
+                    }
                     dto.setType(getTypeValue(valueType));
                     dto.setJavaType(valueType.getName());
-                    dto.setArray(isList);
+                    dto.setArray(isList || fieldType.isArray());
 
                     // 处理嵌套对象或 List<T> 中的泛型参数
                     List<ActionParamDTO> children = parseNestedType(field);
@@ -151,6 +154,13 @@ public class WorkflowActionParamParser {
      */
     private static List<ActionParamDTO> parseNestedType(Field field) {
         Class<?> fieldType = field.getType();
+
+        if (fieldType.isArray()) {
+            Class<?> elementType = fieldType.getComponentType();
+            boolean hasObjectFields = !elementType.isPrimitive() && !isSimpleType(elementType)
+                    && !Map.class.isAssignableFrom(elementType);
+            return hasObjectFields ? parseParams(elementType) : null;
+        }
 
         // 如果是 List 类型，获取泛型参数
         if (List.class.isAssignableFrom(fieldType)) {
